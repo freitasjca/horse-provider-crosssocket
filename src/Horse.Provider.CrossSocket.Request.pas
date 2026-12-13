@@ -148,6 +148,18 @@ type
     rvMethodNotAllowed  // verb not in allowlist [SEC-15]
   );
 
+  // Optional mTLS peer-cert hook. Registered by Horse.Session.CrossSocket at
+  // initialization (simply add that unit to the app's uses clause).
+  // Called once per request whose connection has a live SSL handle, AFTER
+  // the Horse request is fully populated. The hook reads peer-cert data from
+  // the connection and calls PublishPeerCert if a cert is present.
+  // nil by default — zero overhead on non-mTLS paths.
+  TCrossSocketPeerCertHook = procedure(const AConn: ICrossHttpConnection;
+                                       const AReq:  THorseRequest);
+
+var
+  CrossSocketPeerCertHook: TCrossSocketPeerCertHook = nil;
+
   TRequestBridge = class
   public
     /// Validate + populate AHorseReq from the raw CrossSocket request.
@@ -315,6 +327,14 @@ begin
   // One adapter per request; freed by THorseRequest.Clear when the pool
   // context is released. See Horse.Provider.CrossSocket.WebRequestAdapter.
   AHorseReq.SetCSRawWebRequest(TCrossSocketWebRequest.Create(ACrossReq));
+
+  // ── mTLS peer-cert hook (optional) ───────────────────────────────────────
+  // Activated by Horse.Session.CrossSocket (just add it to uses clause).
+  // Reads the verified peer certificate from the connection's SSL context and
+  // publishes it on AHorseReq via PublishPeerCert, making it available to
+  // TMTLSResolver. No-op when nil — zero cost on plain HTTP and non-mTLS paths.
+  if Assigned(CrossSocketPeerCertHook) and Assigned(LConn) then
+    CrossSocketPeerCertHook(LConn, AHorseReq);
 
   Result := rvOK;
 end;
